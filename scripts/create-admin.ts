@@ -1,56 +1,58 @@
-// Первая учётная запись администратора при развёртывании (примечание к п. 3.4 СТ).
-// Запуск: npx tsx scripts/create-admin.ts "Смирнова Ольга Петровна" admin@example.ru ВременныйПароль1
-//
-// Скрипт работает вне SvelteKit, поэтому собирает свой экземпляр Better Auth
-// с тем же адаптером и полями, что и src/lib/server/auth.ts.
-import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { text } from "node:stream/consumers";
+import { hashPassword } from "better-auth/crypto";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import * as schema from "../src/lib/server/db/schema";
+import { email, fullName, password } from "../src/lib/schemas.ts";
+import { accounts, users } from "../src/lib/server/db/schema.ts";
 
-const [name, email, password] = process.argv.slice(2);
-if (!name || !email || !password) {
-  console.error('Использование: npx tsx scripts/create-admin.ts "ФИО" email пароль');
+const [nameArg, emailArg] = process.argv.slice(2);
+if (!nameArg || !emailArg || process.stdin.isTTY) {
+  console.error("Укажите ФИО и email аргументами, передайте пароль через stdin");
   process.exit(1);
 }
-if (!process.env["DATABASE_URL"]) throw new Error("DATABASE_URL is not set");
 
-const client = postgres(process.env["DATABASE_URL"]);
-const db = drizzle(client, { schema });
-const auth = betterAuth({
-  secret: process.env["BETTER_AUTH_SECRET"] ?? "script-only-secret-not-used-for-sessions",
-  database: drizzleAdapter(db, { provider: "pg", schema, usePlural: true }),
-  advanced: { database: { generateId: "serial" } },
-  emailAndPassword: { enabled: true },
-  user: {
-    additionalFields: {
-      role: { type: "string", required: false },
-      status: { type: "string", required: false },
-      mustChangePassword: { type: "boolean", required: false },
-    },
-  },
-});
+const databaseUrl = process.env["DATABASE_URL"];
+if (!databaseUrl) throw new Error("DATABASE_URL не задан");
 
-const ctx = await auth.$context;
-const user = await ctx.internalAdapter.createUser(
-  {
-    name,
-    email: email.toLowerCase(),
-    emailVerified: false,
-    role: "admin",
-    status: "active",
-    mustChangePassword: true,
-  },
-  { method: "admin" },
-);
-await ctx.internalAdapter.linkAccount({
-  userId: user.id,
-  providerId: "credential",
-  accountId: String(user.id),
-  password: await ctx.password.hash(password),
-});
-console.log(
-  `Администратор создан: id=${user.id}, ${user.email}. При первом входе нужно сменить пароль.`,
-);
-await client.end();
+const name = fullName.parse(nameArg);
+const address = email.parse(emailArg);
+const parsed = password.max(128).safeParse((await text(process.stdin)).replace(/\r?\n$/, ""));
+if (!parsed.success) throw new Error("Пароль должен содержать 8–128 символов, букву и цифру");
+
+const hash = await hashPassword(parsed.data);
+const client = postgres(databaseUrl);
+const db = drizzle(client);
+try {
+  await db.transaction(async (tx) => {
+    await tx.execute("lock table users in share row exclusive mode");
+    const [admin] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, "admin"))
+      .limit(1);
+    if (admin) throw new Error("Администратор уже создан. Используйте управление пользователями");
+
+    const [user] = await tx
+      .insert(users)
+      .values({
+        name,
+        email: address,
+        role: "admin",
+        status: "active",
+        mustChangePassword: true,
+      })
+      .returning({ id: users.id });
+    if (!user) throw new Error("Не удалось создать администратора");
+
+    await tx.insert(accounts).values({
+      userId: user.id,
+      providerId: "credential",
+      accountId: String(user.id),
+      password: hash,
+    });
+  });
+  console.log("Администратор создан. При первом входе потребуется сменить пароль");
+} finally {
+  await client.end();
+}

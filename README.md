@@ -1,59 +1,51 @@
-# sv
+# Единый дом
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Веб-приложение для ТСЖ одного многоквартирного дома. Жители передают показания, получают квитанции и подают заявки. Правление ведёт начисления и график работ.
 
-## Creating a project
+## Развёртывание
 
-If you're seeing this, you've probably already done this step. Congrats!
+Нужны Docker с Compose v2 и TLS-сертификат. Скопируйте `.env.example` в `.env` и заполните `DATABASE_PASSWORD` и `BETTER_AUTH_SECRET`. Для обоих подойдут отдельные значения, сгенерированные командой `openssl rand -hex 32`. Укажите публичный HTTPS-адрес без завершающего слеша в `PUBLIC_ORIGIN`, включая порт, если он отличается от 443.
+
+Поместите сертификат с цепочкой в `certs/selfsigned.crt` и ключ в `certs/selfsigned.key`. Для локального запуска с самоподписанным сертификатом можно использовать `npm run docker:up`.
 
 ```sh
-# create a new project
-npx sv create my-app
+docker compose up -d --build
 ```
 
-To recreate this project with the same configuration:
+Compose ждёт готовности PostgreSQL, применяет миграции сервисом `migrate` и запускает приложение за nginx. HTTP перенаправляется на `PUBLIC_ORIGIN`. Показания, начисления и пользователи хранятся в томе `pgdata`, фотографии — в томе `uploads`. Для диагностики используйте `docker compose ps -a` и `docker compose logs migrate app nginx`.
 
-```sh
-# recreate this project
-npx sv@1.2.0 create --template minimal --types ts --add prettier eslint vitest="usages:unit" tailwindcss="plugins:none" sveltekit-adapter="adapter:node" drizzle="database:postgresql+postgresql:postgres.js+docker:yes" better-auth="demo:password" ai-tools="ide:claude-code,gemini,vscode,other,opencode+delivery:plugin+tools:mcp,svelte-code-writer,svelte-core-bestpractices,svelte-file-editor+mcpSetup:remote" --install npm ./
+После первого запуска создайте администратора. Пример для Bash, где пароль считывается без эха и передаётся через stdin.
+
+```bash
+read -rsp 'Временный пароль: ' admin_password
+printf '\n'
+printf '%s\n' "$admin_password" | docker compose run --rm -T migrate npm run db:create-admin -- 'Иванова Мария Сергеевна' admin@example.ru
+unset admin_password
 ```
 
-## Adding features
+При первом входе потребуется сменить пароль.
 
-Add features to your project with `sv add`:
+## Данные для приёмки
+
+Для стенда используйте отдельное имя проекта Compose, отдельный файл окружения и свободные порты. Например, в `.env.acceptance` установите `DATABASE_PORT=15432`, `HTTP_PORT=8080`, `HTTPS_PORT=8443`, `PUBLIC_ORIGIN=https://localhost:8443` и отдельные секреты.
 
 ```sh
-npx sv add
+docker compose -p unitedhouse-acceptance --env-file .env.acceptance up -d --build
+docker compose -p unitedhouse-acceptance --env-file .env.acceptance run --rm migrate npm run db:seed
 ```
 
-For example, to add Tailwind CSS:
+Демоданные загружаются в новую БД без квартир и пользователей и включают тестового администратора `admin@edinyidom.ru`, жителя `ivanova@mail.ru` и исполнителя `dvornik@edinyidom.ru`. Тестовый пароль — `Password1`. Фото для сценариев загрузки нужно прикладывать через интерфейс. Для проверки первичного создания администратора используйте отдельную чистую БД.
+
+Фиксируйте результаты по сборке и окружению в [матрице приёмки](docs/acceptance.md).
+
+## Локальная разработка
 
 ```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
+npm ci
+npm run db:start
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+npm run check
+npm test
 ```
 
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-## Contributing
-
-Подробные правила разработки, стандарты кода и руководство для команды см. в файле [CONTRIBUTING.md](CONTRIBUTING.md).
-
+Проект использует версии Node.js и npm из `package.json`. Правила работы с репозиторием приведены в [CONTRIBUTING.md](CONTRIBUTING.md).
