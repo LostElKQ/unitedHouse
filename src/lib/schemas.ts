@@ -415,3 +415,60 @@ export const paymentSchema = z.strictObject({
   ),
   paidAt: isoDate,
 });
+
+// --- 3.19 Перечень работ, 3.20 Объявления ---------------------------------
+
+export const maintenanceItemSchema = z.strictObject({
+  name: required().max(200),
+  periodicity: required().max(100),
+  annualCost: z.union([
+    z.literal("").transform(() => null),
+    z.null(),
+    decimal({ scale: 2 }).refine((value) => Number(value) <= 9999999999.99, "Сумма слишком велика"),
+  ]),
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((value) => value || null)
+    .nullable(),
+  sortOrder: z.coerce.number().int().min(0).max(2147483647),
+});
+
+export const maintenanceProtocolSchema = z
+  .strictObject({
+    number: z
+      .string()
+      .trim()
+      .max(50)
+      .transform((value) => value || null)
+      .nullable(),
+    date: z.union([z.literal("").transform(() => null), z.null(), isoDate]),
+  })
+  .refine((value) => Boolean(value.number) === Boolean(value.date), {
+    path: ["date"],
+    message: "Укажите номер и дату протокола или оставьте оба поля пустыми",
+  });
+
+export const announcementSchema = z.strictObject({
+  title: required("Укажите заголовок").max(150),
+  body: required("Введите текст объявления").max(5000),
+  importance: z.enum(["normal", "important"]),
+  pinned: z.boolean(),
+  actualUntil: z.union([z.literal("").transform(() => null), z.null(), isoDate]),
+});
+
+export const announcementTab = z.enum(["active", "archive", "deleted"]);
+
+export const profileSchema = z.strictObject({ name: fullName, phone: optionalPhone });
+export const changeEmailSchema = z.strictObject({ email });
+
+export const resetPasswordSchema = z
+  .strictObject({
+    newPassword: password.max(128),
+    repeat: z.string(),
+  })
+  .refine((value) => value.newPassword === value.repeat, {
+    path: ["repeat"],
+    message: "Пароли не совпадают",
+  });

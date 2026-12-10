@@ -1,6 +1,8 @@
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
-import { building } from "$app/env";
+import { building, dev } from "$app/env";
+import { purgeDeletedAnnouncements } from "#lib/server/announcements.js";
 import { auth } from "#lib/server/auth.js";
+import { retryProfilePhotoCleanup } from "#lib/server/profiles.js";
 import { svelteKitHandler } from "better-auth/svelte-kit";
 import z from "zod";
 import { ru } from "zod/locales";
@@ -32,4 +34,16 @@ export const handleError: HandleServerError = async ({ error, kind }) => {
 
 export const init: ServerInit = () => {
   z.config(ru());
+  if (!building && !dev) {
+    const cleanup = (): void => {
+      void purgeDeletedAnnouncements().catch(() =>
+        console.error("Не удалось очистить удалённые объявления"),
+      );
+      void retryProfilePhotoCleanup().catch(() =>
+        console.error("Не удалось завершить очистку фотографий"),
+      );
+    };
+    cleanup();
+    setInterval(cleanup, 24 * 60 * 60 * 1000).unref();
+  }
 };

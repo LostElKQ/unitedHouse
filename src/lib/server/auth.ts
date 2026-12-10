@@ -9,9 +9,11 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { sveltekitCookies } from "better-auth/svelte-kit";
 import { getRequestEvent } from "$app/server";
 import { BETTER_AUTH_SECRET, ORIGIN } from "$app/env/private";
+import { createHmac } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import * as schema from "./db/schema";
+import { sendPasswordReset } from "./mail.ts";
 import z from "zod";
 
 const MAX_FAILED_LOGINS = 5; // ФТ-2.3
@@ -21,6 +23,7 @@ const PASSWORD_RE = /^(?=.*\p{L})(?=.*\d).{8,}$/u; // ФТ-1.5: ≥ 8 симво
 export const auth = betterAuth({
   secret: BETTER_AUTH_SECRET,
   baseURL: ORIGIN,
+  disabledPaths: ["/update-user", "/change-email"],
 
   database: drizzleAdapter(db, {
     provider: "pg",
@@ -30,6 +33,12 @@ export const auth = betterAuth({
 
   advanced: {
     database: { generateId: "serial" }, // числовые id из PostgreSQL
+    ipAddress: { ipAddressHeaders: ["x-real-ip"] },
+    backgroundTasks: {
+      handler: (task) => {
+        void task;
+      },
+    },
   },
 
   user: {
@@ -62,9 +71,22 @@ export const auth = betterAuth({
     maxPasswordLength: 128,
     resetPasswordTokenExpiresIn: 60 * 60, // ФТ-3.1: ссылка действует 1 час
     revokeSessionsOnPasswordReset: true, // ФТ-3.4
-    sendResetPassword: async ({ user, url }) => {
-      // TODO: отправка письма через SMTP (nodemailer)
-      console.log(`[reset-password] ${user.email}: ${url}`);
+    sendResetPassword: async ({ user, token }) => {
+      try {
+        await sendPasswordReset(user.email, token);
+      } catch {
+        console.error("Не удалось отправить письмо восстановления через SMTP");
+      }
+    },
+    onPasswordReset: async ({ user }) => {
+      await db
+        .update(schema.users)
+        .set({
+          mustChangePassword: false,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        })
+        .where(eq(schema.users.id, Number(user.id)));
     },
   },
 
@@ -76,7 +98,7 @@ export const auth = betterAuth({
   rateLimit: {
     enabled: true,
     customRules: {
-      "/request-password-reset": { window: 60, max: 1 }, // ФТ-3.3: не чаще раза в минуту
+      "/request-password-reset": { window: 60, max: 20 },
       // Стандартное правило Better Auth — 3 входа за 10 с с одного IP — срабатывает
       // раньше блокировки по ФТ-2.3 (5 ошибок → 15 минут) и ломает ПР-2.2.
       // Перебор паролей по одному email и так ограничен ФТ-2.3.
@@ -134,6 +156,27 @@ export const auth = betterAuth({
 
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/request-password-reset" && typeof ctx.body?.email === "string") {
+        ctx.body.email = ctx.body.email.trim().toLowerCase();
+        const key = createHmac("sha256", BETTER_AUTH_SECRET).update(ctx.body.email).digest("hex");
+        const [attempt] = await db
+          .insert(schema.passwordResetLimits)
+          .values({ key })
+          .onConflictDoUpdate({
+            target: schema.passwordResetLimits.key,
+            set: { requestedAt: sql`now()` },
+            setWhere: sql`${schema.passwordResetLimits.requestedAt} <= now() - interval '1 minute'`,
+          })
+          .returning({ key: schema.passwordResetLimits.key });
+        if (!attempt)
+          throw new APIError("TOO_MANY_REQUESTS", {
+            message: "Запросить новое письмо можно через минуту",
+          });
+        await db
+          .delete(schema.passwordResetLimits)
+          .where(sql`${schema.passwordResetLimits.requestedAt} < now() - interval '1 day'`);
+      }
+
       // ФТ-1.5: в пароле есть буква и цифра
       const pwd = ctx.body?.password ?? ctx.body?.newPassword;
       if (

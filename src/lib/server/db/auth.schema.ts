@@ -14,6 +14,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   serial,
   smallint,
@@ -55,7 +56,7 @@ export const users = pgTable(
     // поэтому квартира у него допустима.
     check(
       "users_resident_has_apartment",
-      sql`(${t.role} <> 'resident' OR ${t.apartmentId} IS NOT NULL) AND (${t.role} <> 'executor' OR ${t.apartmentId} IS NULL)`,
+      sql`(${t.role} <> 'resident' OR ${t.apartmentId} IS NOT NULL OR ${t.status} = 'blocked') AND (${t.role} <> 'executor' OR ${t.apartmentId} IS NULL)`,
     ),
     check(
       "users_rejection_reason",
@@ -122,4 +123,23 @@ export const verifications = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+export const accountDeletionRequests = pgTable("account_deletion_requests", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  requestedAt: tsz("requested_at").notNull().defaultNow(),
+  processedAt: tsz("processed_at"),
+  pendingPhotoPaths: jsonb("pending_photo_paths").$type<string[]>().notNull().default([]),
+  processedBy: integer("processed_by").references(() => users.id, { onDelete: "set null" }),
+});
+
+export const passwordResetLimits = pgTable(
+  "password_reset_limits",
+  {
+    key: varchar("key", { length: 64 }).primaryKey(),
+    requestedAt: tsz("requested_at").notNull().defaultNow(),
+  },
+  (table) => [index("password_reset_limits_requested_at_idx").on(table.requestedAt)],
 );

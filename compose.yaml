@@ -40,6 +40,8 @@ services:
       ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
       PROTOCOL_HEADER: x-forwarded-proto
       BODY_SIZE_LIMIT: 27M
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads

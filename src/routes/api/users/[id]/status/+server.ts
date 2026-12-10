@@ -18,12 +18,14 @@ export const PATCH: RequestHandler = async ({ locals, request, params }) => {
   const { status } = await parseRequestBody(request, requestSchema);
 
   const [target] = await db
-    .select({ role: users.role, status: users.status })
+    .select({ role: users.role, status: users.status, apartmentId: users.apartmentId })
     .from(users)
     .where(eq(users.id, id));
   if (!target) error(404);
   if (target.role === "admin")
     badRequest({}, ["Администратора нельзя заблокировать: сначала снимите с него роль"]);
+  if (status === "active" && target.role === "resident" && target.apartmentId === null)
+    badRequest({}, ["Учётная запись удалена"]);
   if (status === "active" && target.status !== "blocked")
     badRequest({}, ["Разблокировать можно только заблокированного пользователя"]);
   if (status === "blocked" && target.status !== "active")

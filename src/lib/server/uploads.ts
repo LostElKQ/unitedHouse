@@ -8,7 +8,7 @@ import { UPLOAD_DIR } from "$app/env/private";
 import { PHOTO_MAX_BYTES } from "#lib/schemas.js";
 import { fileTypeFromBuffer } from "file-type";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { badRequest } from "./api-helpers.ts";
 
@@ -52,16 +52,23 @@ export async function savePhotos(
   return saved;
 }
 
+function resolvePhoto(filePath: string): string {
+  const full = path.resolve(root(), filePath);
+  if (!full.startsWith(root() + path.sep)) throw new Error("Недопустимый путь к вложению");
+  return full;
+}
+
+export async function deletePhoto(filePath: string): Promise<void> {
+  await rm(resolvePhoto(filePath), { force: true });
+}
+
 /** Удалить файлы, если запись в БД не удалась */
 export async function removePhotos(photos: StoredPhoto[]): Promise<void> {
-  await Promise.all(photos.map((p) => unlink(path.join(root(), p.filePath)).catch(() => {})));
+  await Promise.all(photos.map((photo) => deletePhoto(photo.filePath).catch(() => {})));
 }
 
 export async function readPhoto(filePath: string): Promise<Buffer> {
-  const full = path.resolve(root(), filePath);
-  // защита от выхода за пределы каталога
-  if (!full.startsWith(root() + path.sep)) throw new Error("Bad path");
-  return readFile(full);
+  return readFile(resolvePhoto(filePath));
 }
 
 /** Список файлов из multipart-формы */

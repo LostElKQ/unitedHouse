@@ -25,7 +25,7 @@ type Row = {
   photos: Array<{ id: number; mime_type: string }> | null;
 };
 
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
   const user = checkAuthAccess(locals, ["resident"]);
   if (!user.apartmentId) error(403);
 
@@ -39,6 +39,7 @@ export const GET: RequestHandler = async ({ locals }) => {
               from attachments a where a.request_id = r.id) as photos
     from requests r
     where r.apartment_id = ${user.apartmentId}
+      ${url.searchParams.get("active") === "true" ? sql`and r.status in ('new', 'in_progress')` : sql``}
     order by r.created_at desc`);
 
   const body: RequestItem[] = rows.map((r) => ({

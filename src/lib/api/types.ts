@@ -325,3 +325,37 @@ export type OpenRequest = {
   entrance: number;
   priority: Priority;
 };
+
+export type MaintenancePlan = {
+  protocol: { date: string | null; number: string | null };
+  items: Array<{
+    id: number;
+    name: string;
+    periodicity: string;
+    annualCost: string | null;
+    note: string | null;
+    sortOrder: number;
+  }>;
+};
+
+export type Announcement = {
+  id: number;
+  title: string;
+  body: string;
+  importance: "normal" | "important";
+  pinned: boolean;
+  actualUntil: string | null;
+  createdAt: string;
+  deletedAt: string | null;
+  isNew: boolean;
+};
+
+export type Profile = {
+  name: string;
+  email: string;
+  phone: string | null;
+  apartment: { number: string; accountNumber: string; area: string } | null;
+  deletionRequestedAt: string | null;
+};
+
+export type DeletionRequest = { userId: number; name: string; email: string; requestedAt: string };

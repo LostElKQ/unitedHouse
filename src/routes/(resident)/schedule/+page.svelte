@@ -6,6 +6,9 @@
   import type { WorkDetail, WorkItem } from "#lib/api/types.js";
   import ScheduleView from "#lib/components/schedule/ScheduleView.svelte";
   import WorkDetailView from "#lib/components/schedule/WorkDetailView.svelte";
+  import MaintenanceTable from "#lib/components/maintenance/MaintenanceTable.svelte";
+  import { routeWithQuery } from "#lib/components/layout/nav.js";
+  import Tabs from "#lib/components/ui/Tabs.svelte";
   import Modal from "#lib/components/ui/Modal.svelte";
   import PageHeader from "#lib/components/ui/PageHeader.svelte";
   import { toast } from "#lib/components/ui/toast.svelte.js";
@@ -28,12 +31,28 @@
 
 <PageHeader description="Плановые и внеплановые работы по дому" title="График работ" />
 
-<ScheduleView
-  data={data.schedule}
-  myEntrance={data.user?.apartment?.entrance ?? null}
-  onopen={show}
-  route="/(resident)/schedule"
+<Tabs
+  label="Работы по дому"
+  tabs={[
+    { href: routeWithQuery("/(resident)/schedule", ""), label: "График", active: !!data.schedule },
+    {
+      href: routeWithQuery("/(resident)/schedule", "tab=maintenance"),
+      label: "Перечень работ",
+      active: !!data.plan,
+    },
+  ]}
 />
+
+{#if data.plan}
+  <MaintenanceTable plan={data.plan} />
+{:else if data.schedule}
+  <ScheduleView
+    data={data.schedule}
+    myEntrance={data.user?.apartment?.entrance ?? null}
+    onopen={show}
+    route="/(resident)/schedule"
+  />
+{/if}
 
 <Modal title={detail?.title ?? "Работа"} bind:open>
   {#if detail}<WorkDetailView tz={data.hoa.timezone} work={detail} />{/if}
