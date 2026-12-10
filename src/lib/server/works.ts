@@ -38,6 +38,7 @@ type Row = {
   overdue: boolean;
   request_id: number | null;
   request_number: number | null;
+  request_description: string | null;
   report: string | null;
   completed_on: string | null;
 };
@@ -52,7 +53,7 @@ function selectWorks(where: SQL): SQL {
            (w.status in ('planned', 'rescheduled', 'in_progress')
              and w.work_date < (now() at time zone coalesce(
                (select timezone from hoa_settings where id = 1), 'Europe/Moscow'))::date) as overdue,
-           w.request_id, r.number as request_number, w.report, w.completed_on::text
+           w.request_id, r.number as request_number, r.description as request_description, w.report, w.completed_on::text
     from works w
     left join users u on u.id = w.executor_id
     left join requests r on r.id = w.request_id
@@ -146,6 +147,7 @@ export async function getWork(id: number, viewer: Viewer): Promise<WorkDetail> {
     })),
     photos: photos.map(toAtt),
     requestPhotos: requestPhotos.map(toAtt),
+    requestDescription: viewer.role === "resident" ? null : r.request_description,
   };
 }
 

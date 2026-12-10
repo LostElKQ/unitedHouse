@@ -1,4 +1,5 @@
 // 3.9 Передача показаний жителем (ФТ-9.1–9.6, ФТ-8.3)
+import { todayIso } from "#lib/format.js";
 import type { MyReadings } from "#lib/api/types.js";
 import { badRequest } from "#lib/server/api-helpers.js";
 import {
@@ -94,7 +95,11 @@ export const GET: RequestHandler = async ({ locals }) => {
 
   // ФТ-9.2: даты следующего приёма
   const [s] = await db
-    .select({ start: hoaSettings.readingsStartDay, end: hoaSettings.readingsEndDay })
+    .select({
+      start: hoaSettings.readingsStartDay,
+      end: hoaSettings.readingsEndDay,
+      timezone: hoaSettings.timezone,
+    })
     .from(hoaSettings);
   const startDay = s?.start ?? 20;
   const endDay = s?.end ?? 25;
@@ -103,12 +108,15 @@ export const GET: RequestHandler = async ({ locals }) => {
     nextWindow = { start: period.readingsStart, end: period.readingsEnd };
   } else {
     const base = period ?? (await latestPeriod());
-    const now = new Date();
+    const now = todayIso(s?.timezone);
+    const year = Number(now.slice(0, 4));
+    const month = Number(now.slice(5, 7));
+    const day = Number(now.slice(8));
     const [y, m] = base
       ? nextMonth(base.year, base.month)
-      : now.getDate() <= endDay
-        ? [now.getFullYear(), now.getMonth() + 1]
-        : nextMonth(now.getFullYear(), now.getMonth() + 1);
+      : day <= endDay
+        ? [year, month]
+        : nextMonth(year, month);
     nextWindow = windowFor(y, m, startDay, endDay);
   }
 

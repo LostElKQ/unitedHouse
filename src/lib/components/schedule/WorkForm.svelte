@@ -5,6 +5,7 @@
   описание, приоритет для внеплановых, связанная заявка.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { FieldErrors } from "#lib/api/client.js";
   import type { OpenRequest, UserRow, WorkDetail } from "#lib/api/types.js";
   import Field from "#lib/components/ui/Field.svelte";
@@ -27,14 +28,35 @@
     date: string;
     executors: UserRow[];
     requests: OpenRequest[];
+    startingRequest?: OpenRequest;
     entrances: number[];
     onsave: (values: FormValues) => Promise<FieldErrors | void>;
   };
 
-  let { id, initial, date, executors, requests, entrances, onsave }: Props = $props();
+  let { id, initial, date, executors, requests, startingRequest, entrances, onsave }: Props =
+    $props();
 
-  // svelte-ignore state_referenced_locally
-  const w = initial;
+  function requestFields(request: OpenRequest): Partial<FormValues> {
+    let location = "other";
+    if (["entrance", "basement", "roof", "yard"].includes(request.location))
+      location = request.location;
+    const place = request.location === "apartment" ? `кв. ${request.apartmentNumber}` : null;
+
+    return {
+      requestId: String(request.id),
+      title: `${categoryLabels[request.category]}: заявка №${request.number}`,
+      type: "unplanned",
+      category: request.category,
+      location,
+      locationDetail: [place, request.locationDetail].filter(Boolean).join(", ").slice(0, 100),
+      entrance: location === "entrance" ? String(request.entrance) : "",
+      description: request.description,
+      priority: request.priority,
+    };
+  }
+
+  const w = untrack(() => initial);
+  const preset = untrack(() => (startingRequest ? requestFields(startingRequest) : {}));
   const v: FormValues = $state({
     title: w?.title ?? "",
     type: w?.type ?? "planned",
@@ -42,8 +64,7 @@
     location: w?.location ?? "whole_house",
     locationDetail: w?.locationDetail ?? "",
     entrance: w?.entrance ? String(w.entrance) : "",
-    // svelte-ignore state_referenced_locally
-    workDate: w?.workDate ?? date,
+    workDate: w?.workDate ?? untrack(() => date),
     timeStart: w?.timeStart ?? "",
     timeEnd: w?.timeEnd ?? "",
     executorId: w?.executorId ? String(w.executorId) : "",
@@ -51,40 +72,23 @@
     description: w?.description ?? "",
     priority: w?.priority ?? "",
     requestId: w?.requestId ? String(w.requestId) : "",
+    ...preset,
   });
   let executorMode: "staff" | "contractor" = $state(w?.contractor ? "contractor" : "staff");
   let errors: FieldErrors = $state({});
 
-  // Дату существующей работы меняют только переносом (ФТ-16.3)
   let dateLocked = $derived(!!w && (w.status !== "planned" || w.reschedules.length > 0));
 
-  function pickRequest(e: Event & { currentTarget: HTMLSelectElement }): void {
-    const r = requests.find((x) => String(x.id) === e.currentTarget.value);
-    if (!r) return;
-    // ФТ-15.6: категория, место и описание — из заявки
-    v.category = r.category;
-    v.type = "unplanned";
-    v.priority = r.priority;
-    if (!v.title) v.title = `${categoryLabels[r.category]}: заявка №${r.number}`;
-    if (!v.description) v.description = r.description;
-    if (
-      r.location === "entrance" ||
-      r.location === "basement" ||
-      r.location === "roof" ||
-      r.location === "yard"
-    ) {
-      v.location = r.location;
-    } else {
-      v.location = "other";
-    }
-    if (!v.locationDetail)
-      v.locationDetail = [
-        r.location === "apartment" ? `кв. ${r.apartmentNumber}` : null,
-        r.locationDetail,
-      ]
-        .filter(Boolean)
-        .join(", ")
-        .slice(0, 100);
+  function pickRequest(event: Event & { currentTarget: HTMLSelectElement }): void {
+    const linked = requests.find((item) => String(item.id) === event.currentTarget.value);
+    if (!linked) return;
+    const fields = requestFields(linked);
+    Object.assign(v, {
+      ...fields,
+      title: v.title || fields.title,
+      description: v.description || fields.description,
+      locationDetail: v.locationDetail || fields.locationDetail,
+    });
   }
 
   async function submit(e: SubmitEvent): Promise<void> {
@@ -112,7 +116,13 @@
         label="По заявке"
       >
         {#snippet children(attrs)}
-          <select {...attrs} class={inputClass} onchange={pickRequest} bind:value={v.requestId}>
+          <select
+            {...attrs}
+            class={inputClass}
+            disabled={!!startingRequest}
+            onchange={pickRequest}
+            bind:value={v.requestId}
+          >
             <option value="">Без заявки</option>
             {#if w?.requestId && !requests.some((r) => r.id === w.requestId)}
               <option value={String(w.requestId)}>Заявка №{w.requestNumber}</option>

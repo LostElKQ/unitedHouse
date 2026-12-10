@@ -60,10 +60,13 @@
 
   {#if w.description}<p class="whitespace-pre-line">{w.description}</p>{/if}
 
-  {#if w.requestPhotos.length}
+  {#if (w.requestDescription && w.requestDescription !== w.description) || w.requestPhotos.length}
     <div>
-      <p class="mb-1 text-sm text-muted">Фото из заявки</p>
-      {@render gallery(w.requestPhotos, "Фото из заявки")}
+      <p class="mb-1 text-sm text-muted">Материалы заявки</p>
+      {#if w.requestDescription && w.requestDescription !== w.description}
+        <p class="whitespace-pre-line">{w.requestDescription}</p>
+      {/if}
+      {#if w.requestPhotos.length}{@render gallery(w.requestPhotos, "Фото из заявки")}{/if}
     </div>
   {/if}
 

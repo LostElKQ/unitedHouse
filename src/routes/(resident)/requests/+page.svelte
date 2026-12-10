@@ -57,7 +57,12 @@
         <Card>
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p class="font-medium">№{r.number} · {categoryLabels[r.category]}</p>
+              <a
+                class="font-medium underline underline-offset-2"
+                href={resolve("/(resident)/requests/[id]", { id: String(r.id) })}
+              >
+                №{r.number} · {categoryLabels[r.category]}
+              </a>
               <p class="text-sm text-muted">
                 {formatDateTime(r.createdAt, tz)} · {requestLocationLabels[
                   r.location

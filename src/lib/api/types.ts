@@ -195,6 +195,26 @@ export type Receipt = ReceiptListItem & {
 
 // --- 3.14 Заявки ----------------------------------------------------------
 
+export type HoaSettings = {
+  name: string;
+  inn: string | null;
+  kpp: string | null;
+  address: string;
+  chairmanName: string | null;
+  bankAccount: string | null;
+  bankName: string | null;
+  bik: string | null;
+  corrAccount: string | null;
+  boardPhone: string | null;
+  emergencyPhone: string | null;
+  readingsStartDay: number;
+  readingsEndDay: number;
+  reactionHoursUrgent: number;
+  reactionHoursNormal: number;
+  reactionHoursLow: number | null;
+  timezone: string;
+};
+
 export type Attachment = { id: number; url: string; mimeType: string };
 
 export type RequestItem = {
@@ -211,6 +231,36 @@ export type RequestItem = {
   photos: Attachment[];
   /** Плановая дата связанной работы (ФТ-15.6) */
   plannedDate: string | null;
+};
+
+export type RequestQueueItem = Pick<
+  RequestItem,
+  "id" | "number" | "category" | "priority" | "status" | "createdAt"
+> & {
+  apartmentNumber: string;
+  overdue: boolean;
+};
+
+export type RequestDetail = RequestItem & {
+  apartmentNumber: string;
+  entrance: number;
+  comments: Array<{ id: number; author: string; text: string; createdAt: string }>;
+  history: Array<{
+    id: number;
+    author: string | null;
+    createdAt: string;
+    oldStatus: RequestStatus | null;
+    newStatus: RequestStatus | null;
+    oldPriority: Priority | null;
+    newPriority: Priority | null;
+  }>;
+  reports: Array<{
+    id: number;
+    title: string;
+    completedOn: string;
+    text: string;
+    photos: Attachment[];
+  }>;
 };
 
 // --- 3.16 / 3.17 Работы ---------------------------------------------------
@@ -246,6 +296,7 @@ export type WorkDetail = WorkItem & {
   photos: Attachment[];
   /** Фото из связанной заявки — для администратора и исполнителя (ФТ-18.2) */
   requestPhotos: Attachment[];
+  requestDescription: string | null;
 };
 
 /** Открытая заявка для привязки к работе (ФТ-16.1) */
@@ -257,5 +308,6 @@ export type OpenRequest = {
   locationDetail: string | null;
   description: string;
   apartmentNumber: string;
+  entrance: number;
   priority: Priority;
 };

@@ -330,3 +330,74 @@ export function checkPhotos(files: File[], max: number): string | null {
   }
   return null;
 }
+
+// --- 3.5 Настройки ТСЖ --------------------------------------------------
+
+function digits(length: number): z.ZodString {
+  return z
+    .string()
+    .trim()
+    .regex(new RegExp(`^\\d{${length}}$`), `Укажите ${length} цифр`);
+}
+
+const readingsDay = z.coerce.number().int().min(1).max(28);
+const reactionHours = z.coerce.number().int().positive().max(2147483647);
+
+export const hoaSettingsSchema = z
+  .strictObject({
+    name: required().max(255),
+    inn: digits(10),
+    kpp: digits(9),
+    address: required().max(255),
+    chairmanName: fullName,
+    bankAccount: digits(20),
+    bankName: required().max(255),
+    bik: digits(9),
+    corrAccount: digits(20),
+    boardPhone: z.string().trim().regex(PHONE_RE, "Телефон в формате +7 (XXX) XXX-XX-XX"),
+    emergencyPhone: z.string().trim().regex(PHONE_RE, "Телефон в формате +7 (XXX) XXX-XX-XX"),
+    readingsStartDay: readingsDay,
+    readingsEndDay: readingsDay,
+    reactionHoursUrgent: reactionHours,
+    reactionHoursNormal: reactionHours,
+    reactionHoursLow: z.union([z.literal("").transform(() => null), z.null(), reactionHours]),
+    timezone: required()
+      .max(64)
+      .refine(
+        (value) => value === "UTC" || Intl.supportedValuesOf("timeZone").includes(value),
+        "Укажите часовой пояс IANA, например Europe/Moscow",
+      ),
+  })
+  .refine((value) => value.readingsEndDay >= value.readingsStartDay, {
+    path: ["readingsEndDay"],
+    message: "Последний день не может быть раньше первого",
+  });
+
+// --- 3.15 Обработка заявок -----------------------------------------------
+
+const requestPriority = z.enum(["urgent", "normal", "low"]);
+
+export const requestQueueSchema = z.strictObject({
+  category: categorySchema.optional(),
+  priority: requestPriority.optional(),
+  status: z.enum(["new", "in_progress", "done", "rejected", "cancelled"]).optional(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+});
+
+export const requestUpdateSchema = z
+  .strictObject({
+    priority: requestPriority.optional(),
+    status: z.enum(["in_progress", "done", "rejected"]).optional(),
+    reason: z.string().trim().max(1000).optional(),
+  })
+  .refine((value) => value.priority || value.status, {
+    message: "Укажите новый приоритет или статус",
+  })
+  .refine((value) => value.status !== "rejected" || value.reason, {
+    path: ["reason"],
+    message: "Укажите причину отклонения",
+  });
+
+export const requestCommentSchema = z.strictObject({
+  text: required("Введите комментарий").max(1000),
+});

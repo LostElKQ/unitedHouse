@@ -2,11 +2,11 @@
 import type { WorkItem } from "#lib/api/types.js";
 import { audit } from "#lib/server/api-helpers.js";
 import { db } from "#lib/server/db/index.js";
-import { requestHistory, requests, works } from "#lib/server/db/schema.js";
+import { works } from "#lib/server/db/schema.js";
 import { checkAuthAccess, parseRequestBody, parseSearchParams } from "#lib/server/helpers.js";
 import { checkLinks, listWorks } from "#lib/server/works.js";
 import { categorySchema, isoDate, workSchema } from "#lib/schemas.js";
-import { and, eq } from "drizzle-orm";
+import { takeRequestForWork } from "#lib/server/requests.js";
 import z from "zod";
 import type { RequestHandler } from "./$types";
 
@@ -36,6 +36,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   await checkLinks(data);
 
   const created = await db.transaction(async (tx) => {
+    if (data.requestId) await takeRequestForWork(tx, data.requestId, Number(admin.id));
     const [w] = await tx
       .insert(works)
       .values({
@@ -55,21 +56,6 @@ export const POST: RequestHandler = async ({ locals, request }) => {
       .returning({ id: works.id });
     if (!w) throw new Error("insert failed");
 
-    // ФТ-15.6: заявка, по которой запланирована работа, — «В работе»
-    if (data.requestId) {
-      const [r] = await tx
-        .update(requests)
-        .set({ status: "in_progress", takenAt: new Date() })
-        .where(and(eq(requests.id, data.requestId), eq(requests.status, "new")))
-        .returning({ id: requests.id });
-      if (r)
-        await tx.insert(requestHistory).values({
-          requestId: r.id,
-          changedBy: Number(admin.id),
-          oldStatus: "new",
-          newStatus: "in_progress",
-        });
-    }
     await audit(Number(admin.id), "work.create", "work", w.id, { title: data.title }, tx);
     return w;
   });
