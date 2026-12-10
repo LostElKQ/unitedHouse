@@ -85,13 +85,12 @@
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
 
-  let openForm = $state({ year: 0, month: 0, readingsStart: "", readingsEnd: "" });
   let openErrors: FieldErrors = $state({});
   let openBusy = $state(false);
 
-  $effect(() => {
+  let openForm = $derived.by(() => {
     const nm = nextMonth();
-    openForm = {
+    return {
       year: nm.year,
       month: nm.month,
       readingsStart: dayOf(nm.year, nm.month, data.settings.readingsStartDay),
@@ -127,11 +126,17 @@
 
   let stepBusy = $state(false);
 
-  async function step(path: string, success: string, switchTab?: "charges"): Promise<void> {
+  async function step(
+    path: "close" | "charges" | "publish",
+    success: string,
+    switchTab?: "charges",
+  ): Promise<void> {
     if (!period) return;
     stepBusy = true;
     try {
-      await api.post(`/api/periods/${period.id}/${path}`);
+      const draft = data.charges?.period ?? period;
+      const body = path === "close" ? undefined : { expectedFormedAt: draft.chargesFormedAt };
+      await api.post(`/api/periods/${period.id}/${path}`, body);
       toast.success(success);
       if (switchTab)
         await goto(href({ period: period.id, tab: switchTab }), { invalidateAll: true });
@@ -139,6 +144,7 @@
     } catch (err) {
       const msg = err instanceof ApiError ? err.userMessage : "Не удалось выполнить действие";
       toast.error(msg);
+      if (err instanceof ApiError && err.status === 409) await invalidate("app:billing");
       if (msg.startsWith("Нет показаний")) {
         onlyMissing = true;
         await goto(href({ period: period.id, tab: "readings" }));
@@ -215,7 +221,11 @@
     >
       <Field error={openErrors["month"]} label="Месяц" required>
         {#snippet children(attrs)}
-          <select {...attrs} class={inputClass} bind:value={openForm.month}>
+          <select
+            {...attrs}
+            class={inputClass}
+            bind:value={() => openForm.month, (month) => (openForm = { ...openForm, month })}
+          >
             {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
               <option value={m}>{formatPeriod(2000, m).replace(" 2000", "")}</option>
             {/each}
@@ -228,18 +238,33 @@
             {...attrs}
             class={[inputClass, "w-24"]}
             inputmode="numeric"
-            bind:value={openForm.year}
+            bind:value={() => openForm.year, (year) => (openForm = { ...openForm, year })}
           />
         {/snippet}
       </Field>
       <Field error={openErrors["readingsStart"]} label="Приём с" required>
         {#snippet children(attrs)}
-          <input {...attrs} class={inputClass} type="date" bind:value={openForm.readingsStart} />
+          <input
+            {...attrs}
+            class={inputClass}
+            type="date"
+            bind:value={
+              () => openForm.readingsStart,
+              (readingsStart) => (openForm = { ...openForm, readingsStart })
+            }
+          />
         {/snippet}
       </Field>
       <Field error={openErrors["readingsEnd"]} label="Приём по" required>
         {#snippet children(attrs)}
-          <input {...attrs} class={inputClass} type="date" bind:value={openForm.readingsEnd} />
+          <input
+            {...attrs}
+            class={inputClass}
+            type="date"
+            bind:value={
+              () => openForm.readingsEnd, (readingsEnd) => (openForm = { ...openForm, readingsEnd })
+            }
+          />
         {/snippet}
       </Field>
       <Button loading={openBusy} type="submit">Открыть период</Button>
@@ -303,6 +328,7 @@
         >
       {:else if period.status === "readings_closed"}
         <Button
+          disabled={missing.length > 0 || !rows.length}
           loading={stepBusy}
           onclick={() => step("charges", "Начисления сформированы", "charges")}
         >
@@ -323,7 +349,15 @@
         </p>
       {/if}
       {#if missing.length > 0 && period.status !== "published"}
-        <Badge tone="warning">Нет показаний: {missing.length}</Badge>
+        <Button
+          onclick={async () => {
+            if (!period) return;
+            onlyMissing = true;
+            await goto(href({ period: period.id, tab: "readings" }));
+          }}
+          size="sm"
+          variant="secondary">Нет показаний: {missing.length}</Button
+        >
       {/if}
     </div>
   </Card>
@@ -408,13 +442,24 @@
                 <p class="font-medium">Квартира {r.apartmentNumber}</p>
                 {@render editButton(r)}
               </div>
-              {#if r.cold}
-                <p class="text-sm">ХВС {num(r.cold)} (расход {num(r.coldUsage ?? "0")})</p>
-                <p class="text-sm">ГВС {num(r.hot ?? "0")} (расход {num(r.hotUsage ?? "0")})</p>
-              {/if}
+              <p class="text-sm">
+                ХВС {num(r.prevCold)} → {r.cold === null ? "—" : num(r.cold)}
+                {r.coldUsage === null ? "" : ` (расход ${num(r.coldUsage)})`}
+              </p>
+              <p class="text-sm">
+                ГВС {num(r.prevHot)} → {r.hot === null ? "—" : num(r.hot)}
+                {r.hotUsage === null ? "" : ` (расход ${num(r.hotUsage)})`}
+              </p>
               <div class="text-sm">{@render who(r)}</div>
             </li>
           {/each}
+          {#if !onlyMissing && data.readings}
+            <li class="py-3 text-sm font-medium">
+              Расход по дому — ХВС {formatVolume(data.readings.totals.cold)}, ГВС {formatVolume(
+                data.readings.totals.hot,
+              )}
+            </li>
+          {/if}
         </ul>
       {/if}
     </Card>
@@ -465,7 +510,10 @@
               <td class={[tdClass, "text-right whitespace-nowrap"]}
                 >{formatMoney(data.charges.total)}</td
               >
-              <td class={tdClass} colspan="3"></td>
+              <td class={[tdClass, "text-right whitespace-nowrap"]}
+                >{formatMoney(data.charges.paidTotal)}</td
+              >
+              <td class={tdClass} colspan="2"></td>
             </tr>
           </tfoot>
         </table>
@@ -483,23 +531,49 @@
                 </span>
                 <span class="text-right">
                   <span class="font-medium">{formatMoney(c.total)}</span><br />
+                  <span class="text-sm text-muted">Оплачено {formatMoney(c.paidAmount)}</span><br />
                   <StatusBadge kind="payment" value={c.paymentStatus} />
                 </span>
               </a>
             </li>
           {/each}
           <li class="flex justify-between py-3 font-medium">
-            <span>Итого по дому</span><span>{formatMoney(data.charges.total)}</span>
+            <span>Итого по дому</span>
+            <span class="text-right">
+              {formatMoney(data.charges.total)}<br />
+              <span class="text-sm text-muted">Оплачено {formatMoney(data.charges.paidTotal)}</span>
+            </span>
           </li>
         </ul>
 
         <h3 class="mt-6 mb-2 font-medium">По услугам</h3>
-        <dl class="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1">
-          {#each data.charges.byService as s (s.service)}
-            <dt class="text-muted">{s.service}</dt>
-            <dd class="text-right tabular-nums">{formatMoney(s.amount)}</dd>
-          {/each}
-        </dl>
+        <p class="mb-2 text-sm text-muted">
+          Частичные оплаты распределяются по услугам пропорционально начислениям.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr>
+                <th class={thClass} scope="col">Услуга</th>
+                <th class={[thClass, "text-right"]} scope="col">Начислено</th>
+                <th class={[thClass, "text-right"]} scope="col">Оплачено</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each data.charges.byService as service (service.service)}
+                <tr>
+                  <td class={tdClass}>{service.service}</td>
+                  <td class={[tdClass, "text-right whitespace-nowrap"]}
+                    >{formatMoney(service.amount)}</td
+                  >
+                  <td class={[tdClass, "text-right whitespace-nowrap"]}
+                    >{formatMoney(service.paidAmount)}</td
+                  >
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       {/if}
     </Card>
   {/if}

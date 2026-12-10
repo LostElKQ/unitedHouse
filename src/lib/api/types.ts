@@ -146,13 +146,27 @@ export type ChargeSummaryRow = {
   total: string;
   paidAmount: string;
   paymentStatus: PaymentStatus;
+  dueDate: string;
+  paidAt: string | null;
 };
 
 export type PeriodCharges = {
   period: Period;
   rows: ChargeSummaryRow[];
   total: string;
-  byService: Array<{ service: string; amount: string }>;
+  paidTotal: string;
+  byService: Array<{ service: string; amount: string; paidAmount: string }>;
+};
+
+export type DebtReport = {
+  rows: Array<{
+    apartmentId: number;
+    apartmentNumber: string;
+    residentNames: string[];
+    amount: string;
+    unpaidMonths: number;
+  }>;
+  total: string;
 };
 
 // --- 3.12 Квитанции -------------------------------------------------------

@@ -49,7 +49,7 @@ export async function getReceipt(id: number, viewer: Viewer): Promise<Receipt> {
   const [r] = await db.execute<ReceiptRow>(sql`
     select c.id, p.year, p.month, c.total::text, c.due_date::text, c.payment_status,
            c.paid_amount::text, p.status as period_status,
-           a.id as apartment_id, a.number, a.account_number, a.area::text
+           a.id as apartment_id, a.number, a.account_number, c.apartment_area::text as area
     from charges c
     join billing_periods p on p.id = c.period_id
     join apartments a on a.id = c.apartment_id

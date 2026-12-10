@@ -1,13 +1,9 @@
-<!--
-  Главная жителя. Полная версия (функция 3.21 — блоки «Показания»,
-  «Оплата», «Сегодня и завтра», «Мои заявки», «Объявления», контакты)
-  — во второй версии MVP. Пока — приветствие и быстрые переходы.
--->
 <script lang="ts">
   import { routeHref } from "#lib/components/layout/nav.js";
   import { Gauge, Receipt, Wrench } from "@lucide/svelte";
   import Card from "#lib/components/ui/Card.svelte";
   import PageHeader from "#lib/components/ui/PageHeader.svelte";
+  import { formatMoney } from "#lib/format.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -30,7 +26,12 @@
       <Card class="h-full transition-colors group-hover:border-graphite">
         <div class="flex items-center gap-3">
           <link.icon class="size-6 text-graphite" aria-hidden="true" />
-          <span class="text-lg font-medium">{link.label}</span>
+          <div>
+            <p class="text-lg font-medium">{link.label}</p>
+            {#if link.href === "/(resident)/receipts"}
+              <p class="text-sm text-muted">Задолженность {formatMoney(data.debt)}</p>
+            {/if}
+          </div>
         </div>
       </Card>
     </a>

@@ -6,8 +6,8 @@
 // =====================================================================
 import type { Period, ReadingRow } from "#lib/api/types.js";
 import { error } from "@sveltejs/kit";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { badRequest } from "./api-helpers.ts";
+import { desc, eq, ne, sql } from "drizzle-orm";
+import { audit, badRequest } from "./api-helpers.ts";
 import { db } from "./db/index.ts";
 import { billingPeriods } from "./db/schema.ts";
 
@@ -24,8 +24,14 @@ export const periodColumns = {
   publishedAt: billingPeriods.publishedAt,
 };
 
-export async function getPeriod(id: number): Promise<Period> {
-  const [p] = await db.select(periodColumns).from(billingPeriods).where(eq(billingPeriods.id, id));
+export async function getPeriod(
+  id: number,
+  connection: Pick<typeof db, "select"> = db,
+): Promise<Period> {
+  const [p] = await connection
+    .select(periodColumns)
+    .from(billingPeriods)
+    .where(eq(billingPeriods.id, id));
   if (!p) error(404);
   return p as unknown as Period;
 }
@@ -41,8 +47,10 @@ export async function currentPeriod(): Promise<Period | null> {
   return (p as unknown as Period | undefined) ?? null;
 }
 
-export async function latestPeriod(): Promise<Period | null> {
-  const [p] = await db
+export async function latestPeriod(
+  connection: Pick<typeof db, "select"> = db,
+): Promise<Period | null> {
+  const [p] = await connection
     .select(periodColumns)
     .from(billingPeriods)
     .orderBy(desc(billingPeriods.year), desc(billingPeriods.month))
@@ -50,7 +58,27 @@ export async function latestPeriod(): Promise<Period | null> {
   return (p as unknown as Period | undefined) ?? null;
 }
 
-export function requireStatus(period: Period, allowed: Array<Period["status"]>, msg: string): void {
+type BillingTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function lockPeriod(
+  tx: BillingTransaction,
+  id: number,
+  lock: "update" | "share" = "update",
+): Promise<typeof billingPeriods.$inferSelect> {
+  const [period] = await tx
+    .select(periodColumns)
+    .from(billingPeriods)
+    .where(eq(billingPeriods.id, id))
+    .for(lock);
+  if (!period) error(404);
+  return period;
+}
+
+export function requireStatus(
+  period: Pick<Period, "status">,
+  allowed: Array<Period["status"]>,
+  msg: string,
+): void {
   if (!allowed.includes(period.status)) badRequest({}, [msg]);
 }
 
@@ -69,7 +97,7 @@ const prevJoin = (periodId: number): ReturnType<typeof sql> => sql`
     limit 1
   ) prev on true`;
 
-const naturalOrder = sql`coalesce(substring(a.number from '^\\d+')::int, 0), a.number`;
+const naturalOrder = sql`coalesce(substring(a.number from '^\\d+')::bigint, 0), a.number`;
 
 type RawReadingRow = {
   apartment_id: number;
@@ -95,8 +123,9 @@ function sub(a: string | null, b: string): string | null {
 export async function readingsForPeriod(
   periodId: number,
   apartmentId?: number,
+  connection: Pick<typeof db, "execute"> = db,
 ): Promise<ReadingRow[]> {
-  const rows = await db.execute<RawReadingRow>(sql`
+  const rows = await connection.execute<RawReadingRow>(sql`
     select a.id as apartment_id, a.number as apartment_number, a.account_number,
            coalesce(prev.cold_value, a.initial_cold)::text as prev_cold,
            coalesce(prev.hot_value, a.initial_hot)::text as prev_hot,
@@ -157,11 +186,36 @@ export function lastDayOf(year: number, month: number): string {
  * транзакции. Предыдущий расчёт периода заменяется.
  * Возвращает число квартир.
  */
-export async function formCharges(period: Period): Promise<number> {
-  const lastDay = lastDayOf(period.year, period.month);
-  const due = dueDateFor(period.year, period.month);
-
+export async function formCharges(
+  id: number,
+  actorId: number,
+  expectedFormedAt: string | null,
+): Promise<number> {
+  const started = Date.now();
   return db.transaction(async (tx) => {
+    const period = await lockPeriod(tx, id);
+    requireStatus(
+      period,
+      ["readings_closed", "charges_formed"],
+      period.status === "readings_open"
+        ? "Сначала закройте приём показаний"
+        : "Квитанции периода уже опубликованы",
+    );
+    checkDraftRevision(period.chargesFormedAt, expectedFormedAt);
+
+    // Обе выборки расчёта должны видеть один состав квартир и тарифов.
+    await tx.execute(sql`lock table apartments, tariffs in share mode`);
+    const readings = await readingsForPeriod(id, undefined, tx);
+    if (!readings.length) badRequest({}, ["Добавьте хотя бы одну квартиру"]);
+    const missing = readings.filter((row) => row.cold === null || row.hot === null);
+    if (missing.length) {
+      badRequest({}, [
+        `Нет показаний по квартирам: ${missing.map((row) => row.apartmentNumber).join(", ")}`,
+      ]);
+    }
+
+    const lastDay = lastDayOf(period.year, period.month);
+    const due = dueDateFor(period.year, period.month);
     const tariffCount = await tx.execute<{ n: number }>(sql`
       select count(*)::int as n from tariffs
       where valid_from <= ${lastDay} and (valid_to is null or valid_to >= ${lastDay})`);
@@ -172,8 +226,8 @@ export async function formCharges(period: Period): Promise<number> {
     await tx.execute(sql`delete from charges where period_id = ${period.id}`);
 
     const created = await tx.execute<{ id: number }>(sql`
-      insert into charges (apartment_id, period_id, total, due_date)
-      select a.id, ${period.id}, 0, ${due} from apartments a
+      insert into charges (apartment_id, period_id, apartment_area, total, due_date)
+      select a.id, ${period.id}, a.area, 0, ${due} from apartments a
       returning id`);
 
     // ФТ-7.4: тариф, действующий на последний день расчётного месяца.
@@ -189,7 +243,7 @@ export async function formCharges(period: Period): Promise<number> {
       join tariffs t on t.valid_from <= ${lastDay} and (t.valid_to is null or t.valid_to >= ${lastDay})
       cross join lateral (
         select case t.calc_method
-                 when 'area' then a.area
+                 when 'area' then c.apartment_area
                  when 'cold_water' then r.cold_value - coalesce(prev.cold_value, a.initial_cold)
                  when 'hot_water' then r.hot_value - coalesce(prev.hot_value, a.initial_hot)
                  else 1 end as volume,
@@ -207,9 +261,32 @@ export async function formCharges(period: Period): Promise<number> {
 
     await tx
       .update(billingPeriods)
-      .set({ status: "charges_formed", chargesFormedAt: new Date() })
-      .where(and(eq(billingPeriods.id, period.id)));
+      .set({
+        status: "charges_formed",
+        chargesFormedAt: new Date(
+          Math.max(Date.now(), (period.chargesFormedAt?.getTime() ?? 0) + 1),
+        ),
+      })
+      .where(eq(billingPeriods.id, period.id));
 
+    await audit(
+      actorId,
+      "charges.form",
+      "billing_period",
+      id,
+      {
+        apartments: created.length,
+        recalculated: period.status === "charges_formed",
+        ms: Date.now() - started,
+      },
+      tx,
+    );
     return created.length;
   });
+}
+
+export function checkDraftRevision(actual: Date | null, expected: string | null): void {
+  if ((actual?.getTime() ?? null) !== (expected ? Date.parse(expected) : null)) {
+    badRequest({}, ["Начисления уже изменились. Проверьте обновлённую ведомость"], 409);
+  }
 }

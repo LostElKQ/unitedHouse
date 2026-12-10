@@ -401,3 +401,17 @@ export const requestUpdateSchema = z
 export const requestCommentSchema = z.strictObject({
   text: required("Введите комментарий").max(1000),
 });
+
+// --- 3.11 Начисления и 3.13 Оплаты ---------------------------------------
+
+export const chargeDraftSchema = z.strictObject({
+  expectedFormedAt: z.iso.datetime().nullable(),
+});
+
+export const paymentSchema = z.strictObject({
+  amount: decimal({ scale: 2, positive: true }).refine(
+    (value) => Number(value) <= 9999999999.99,
+    "Сумма превышает допустимое значение",
+  ),
+  paidAt: isoDate,
+});

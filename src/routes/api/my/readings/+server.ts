@@ -6,6 +6,7 @@ import {
   checkNotLess,
   currentPeriod,
   latestPeriod,
+  lockPeriod,
   readingsForPeriod,
 } from "#lib/server/billing.js";
 import { db } from "#lib/server/db/index.js";
@@ -143,32 +144,33 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
   const user = checkAuthAccess(locals, ["resident"]);
   const apartmentId = apartmentOf(user);
 
-  const period = await currentPeriod();
-  if (period?.status !== "readings_open") {
-    badRequest({}, ["Приём показаний закрыт"]);
-  }
+  const candidate = await currentPeriod();
+  if (candidate?.status !== "readings_open") badRequest({}, ["Приём показаний закрыт"]);
   const data = await parseRequestBody(request, readingSchema);
 
-  const [row] = await readingsForPeriod(period.id, apartmentId);
-  if (!row) error(404);
-  checkNotLess(data, row);
+  await db.transaction(async (tx) => {
+    const period = await lockPeriod(tx, candidate.id, "share");
+    if (period.status !== "readings_open") badRequest({}, ["Приём показаний закрыт"]);
+    const [row] = await readingsForPeriod(period.id, apartmentId, tx);
+    if (!row) error(404);
+    checkNotLess(data, row);
 
-  const values = {
-    apartmentId,
-    periodId: period.id,
-    coldValue: data.cold,
-    hotValue: data.hot,
-    enteredBy: Number(user.id),
-    enteredByAdmin: false,
-    enteredAt: new Date(),
-  };
-  await db
-    .insert(meterReadings)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [meterReadings.apartmentId, meterReadings.periodId],
-      set: values,
-    });
-
+    const values = {
+      apartmentId,
+      periodId: period.id,
+      coldValue: data.cold,
+      hotValue: data.hot,
+      enteredBy: Number(user.id),
+      enteredByAdmin: false,
+      enteredAt: new Date(),
+    };
+    await tx
+      .insert(meterReadings)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [meterReadings.apartmentId, meterReadings.periodId],
+        set: values,
+      });
+  });
   return Response.json({ cold: data.cold, hot: data.hot });
 };

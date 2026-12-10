@@ -105,8 +105,8 @@ SELECT a.id,
 FROM apartments a;
 
 -- Квитанции и строки — по правилам ФТ-11.2
-INSERT INTO charges (id, apartment_id, period_id, total, due_date)
-SELECT a.id, a.id, 1, 0, '2026-10-15'
+INSERT INTO charges (id, apartment_id, period_id, apartment_area, total, due_date)
+SELECT a.id, a.id, 1, a.area, 0, '2026-10-15'
 FROM apartments a;
 
 INSERT INTO charge_lines (charge_id, tariff_id, service, calc_method, volume, unit, rate, amount, sort_order)
