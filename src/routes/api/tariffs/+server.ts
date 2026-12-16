@@ -35,11 +35,15 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   const data = await parseRequestBody(request, tariffSchema);
 
   try {
-    const [created] = await db
-      .insert(tariffs)
-      .values({ ...data, validTo: data.validTo ?? null })
-      .returning({ id: tariffs.id });
-    await audit(Number(admin.id), "tariff.create", "tariff", created?.id ?? null, data);
+    const created = await db.transaction(async (tx) => {
+      const [tariff] = await tx
+        .insert(tariffs)
+        .values({ ...data, validTo: data.validTo ?? null })
+        .returning({ id: tariffs.id });
+      if (!tariff) throw new Error("Не удалось создать тариф");
+      await audit(Number(admin.id), "tariff.create", "tariff", tariff.id, data, tx);
+      return tariff;
+    });
     return Response.json(created, { status: 201 });
   } catch (e) {
     dbError(e, TARIFF_CONSTRAINTS);

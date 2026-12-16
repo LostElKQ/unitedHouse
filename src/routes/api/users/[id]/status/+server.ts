@@ -17,27 +17,38 @@ export const PATCH: RequestHandler = async ({ locals, request, params }) => {
   const id = idSchema.parse(params.id);
   const { status } = await parseRequestBody(request, requestSchema);
 
-  const [target] = await db
-    .select({ role: users.role, status: users.status, apartmentId: users.apartmentId })
-    .from(users)
-    .where(eq(users.id, id));
-  if (!target) error(404);
-  if (target.role === "admin")
-    badRequest({}, ["Администратора нельзя заблокировать: сначала снимите с него роль"]);
-  if (status === "active" && target.role === "resident" && target.apartmentId === null)
-    badRequest({}, ["Учётная запись удалена"]);
-  if (status === "active" && target.status !== "blocked")
-    badRequest({}, ["Разблокировать можно только заблокированного пользователя"]);
-  if (status === "blocked" && target.status !== "active")
-    badRequest({}, ["Заблокировать можно только активного пользователя"]);
+  const updated = await db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ role: users.role, status: users.status, apartmentId: users.apartmentId })
+      .from(users)
+      .where(eq(users.id, id))
+      .for("update");
+    if (!target) error(404);
+    if (target.role === "admin")
+      badRequest({}, ["Администратора нельзя заблокировать: сначала снимите с него роль"]);
+    if (status === "active" && target.role === "resident" && target.apartmentId === null)
+      badRequest({}, ["Учётная запись удалена"]);
+    if (status === "active" && target.status !== "blocked")
+      badRequest({}, ["Разблокировать можно только заблокированного пользователя"]);
+    if (status === "blocked" && target.status !== "active")
+      badRequest({}, ["Заблокировать можно только активного пользователя"]);
 
-  const [updated] = await db
-    .update(users)
-    .set({ status })
-    .where(eq(users.id, id))
-    .returning({ id: users.id, status: users.status });
+    const [result] = await tx
+      .update(users)
+      .set({ status })
+      .where(eq(users.id, id))
+      .returning({ id: users.id, status: users.status });
 
-  await audit(Number(admin.id), status === "blocked" ? "user.block" : "user.unblock", "user", id);
+    await audit(
+      Number(admin.id),
+      status === "blocked" ? "user.block" : "user.unblock",
+      "user",
+      id,
+      undefined,
+      tx,
+    );
+    return result;
+  });
 
   return Response.json(updated);
 };

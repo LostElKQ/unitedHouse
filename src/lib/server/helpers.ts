@@ -56,6 +56,7 @@ export function checkAuthAccess<const TRoles extends ReadonlyArray<typeof users.
   // Ожидающий подтверждения, отклонённый или заблокированный пользователь
   // не получает доступ к данным, даже если сессия ещё жива (ФТ-2.5, ФТ-4.5)
   if (user.status !== "active") return error(403);
+  if (user.mustChangePassword) return error(403, "Сначала смените временный пароль");
   if (roles && !roles.includes(user.role)) return error(403);
 
   return user;
