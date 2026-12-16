@@ -56,7 +56,7 @@
 
 <PageHeader title="Профиль" />
 
-<div class="grid gap-4 lg:grid-cols-2">
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
   <Card title="Личные данные">
     <form class="grid gap-3" novalidate onsubmit={save}>
       <Field error={errors["name"]} label="ФИО" required>

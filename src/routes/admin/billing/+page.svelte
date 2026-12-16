@@ -15,7 +15,7 @@
   import { resolve } from "$app/paths";
   import { Check, FileText, PencilLine, TriangleAlert } from "@lucide/svelte";
   import { api, ApiError, type FieldErrors } from "#lib/api/client.js";
-  import type { ReadingRow } from "#lib/api/types.js";
+  import type { MyReadings, ReadingRow } from "#lib/api/types.js";
   import ReadingForm from "#lib/components/readings/ReadingForm.svelte";
   import Badge from "#lib/components/ui/Badge.svelte";
   import Button from "#lib/components/ui/Button.svelte";
@@ -164,11 +164,27 @@
   let visibleRows = $derived(onlyMissing ? missing : rows);
 
   let editRow: ReadingRow | null = $state(null);
+  let editAverage: MyReadings["avgUsage"] = $state(null);
   let editOpen = $state(false);
+  let editLoading = $state<number | null>(null);
 
-  function openEdit(r: ReadingRow): void {
-    editRow = r;
-    editOpen = true;
+  async function openEdit(row: ReadingRow): Promise<void> {
+    if (!period || editLoading !== null) return;
+    const periodId = period.id;
+    editLoading = row.apartmentId;
+    try {
+      const reading = await api.get<Pick<MyReadings, "avgUsage">>(
+        `/api/periods/${periodId}/readings/${row.apartmentId}`,
+      );
+      if (period?.id !== periodId) return;
+      editAverage = reading.avgUsage;
+      editRow = row;
+      editOpen = true;
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.userMessage : "Не удалось загрузить расход");
+    } finally {
+      editLoading = null;
+    }
   }
 
   async function saveReading(values: { cold: string; hot: string }): Promise<FieldErrors | void> {
@@ -590,7 +606,13 @@
 
 {#snippet editButton(r: ReadingRow)}
   {#if editable}
-    <Button onclick={() => openEdit(r)} size="sm" variant={r.cold === null ? "secondary" : "ghost"}>
+    <Button
+      disabled={editLoading !== null}
+      loading={editLoading === r.apartmentId}
+      onclick={() => openEdit(r)}
+      size="sm"
+      variant={r.cold === null ? "secondary" : "ghost"}
+    >
       <PencilLine class="size-4" aria-hidden="true" />
       {r.cold === null ? "Внести" : "Исправить"}
     </Button>
@@ -604,10 +626,12 @@
   {#if editRow && editOpen}
     <ReadingForm
       id="admin-reading"
+      avgUsage={editAverage}
       hideSubmit
       initial={editRow.cold && editRow.hot ? { cold: editRow.cold, hot: editRow.hot } : null}
       onsave={saveReading}
       prev={{ cold: editRow.prevCold, hot: editRow.prevHot }}
+      submitLabel="Сохранить"
     />
     <p class="mt-3 text-sm text-muted">Показания будут отмечены «Внесено администратором».</p>
   {/if}

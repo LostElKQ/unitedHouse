@@ -1,13 +1,32 @@
 // ФТ-10.3, 10.4: ввод и исправление показаний администратором
 // до формирования начислений, с отметкой «Внесено администратором».
 import { audit } from "#lib/server/api-helpers.js";
-import { checkNotLess, lockPeriod, readingsForPeriod, requireStatus } from "#lib/server/billing.js";
+import {
+  averageReadingUsage,
+  checkNotLess,
+  getPeriod,
+  lockPeriod,
+  readingHistory,
+  readingsForPeriod,
+  requireStatus,
+} from "#lib/server/billing.js";
 import { db } from "#lib/server/db/index.js";
 import { meterReadings } from "#lib/server/db/schema.js";
 import { checkAuthAccess, parseRequestBody } from "#lib/server/helpers.js";
 import { id as idSchema, readingSchema } from "#lib/schemas.js";
 import { error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
+
+const editableStatuses = ["readings_open", "readings_closed"] as const;
+const unavailable = "Показания можно вносить только до формирования начислений";
+
+export const GET: RequestHandler = async ({ locals, params }) => {
+  checkAuthAccess(locals, ["admin"]);
+  const period = await getPeriod(idSchema.parse(params.id));
+  requireStatus(period, editableStatuses, unavailable);
+  const history = await readingHistory(idSchema.parse(params.apartmentId), period.id);
+  return Response.json({ avgUsage: averageReadingUsage(history) });
+};
 
 export const PUT: RequestHandler = async ({ locals, params, request }) => {
   const admin = checkAuthAccess(locals, ["admin"]);
@@ -17,11 +36,7 @@ export const PUT: RequestHandler = async ({ locals, params, request }) => {
 
   await db.transaction(async (tx) => {
     const period = await lockPeriod(tx, periodId);
-    requireStatus(
-      period,
-      ["readings_open", "readings_closed"],
-      "Показания можно вносить только до формирования начислений",
-    );
+    requireStatus(period, editableStatuses, unavailable);
     const [row] = await readingsForPeriod(periodId, apartmentId, tx);
     if (!row) error(404);
     checkNotLess(data, row);

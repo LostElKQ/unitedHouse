@@ -3,10 +3,12 @@ import { todayIso } from "#lib/format.js";
 import type { MyReadings } from "#lib/api/types.js";
 import { badRequest } from "#lib/server/api-helpers.js";
 import {
+  averageReadingUsage,
   checkNotLess,
   currentPeriod,
   latestPeriod,
   lockPeriod,
+  readingHistory,
   readingsForPeriod,
 } from "#lib/server/billing.js";
 import { db } from "#lib/server/db/index.js";
@@ -16,16 +18,6 @@ import { readingSchema } from "#lib/schemas.js";
 import { error } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
-
-type HistoryRow = {
-  period_id: number;
-  year: number;
-  month: number;
-  cold: string;
-  hot: string;
-  cold_usage: string;
-  hot_usage: string;
-};
 
 function windowFor(
   year: number,
@@ -55,17 +47,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
   const period = await currentPeriod();
 
-  const history = await db.execute<HistoryRow>(sql`
-    select bp.id as period_id, bp.year, bp.month,
-           r.cold_value::text as cold, r.hot_value::text as hot,
-           (r.cold_value - coalesce(lag(r.cold_value) over w, a.initial_cold))::text as cold_usage,
-           (r.hot_value - coalesce(lag(r.hot_value) over w, a.initial_hot))::text as hot_usage
-    from meter_readings r
-    join billing_periods bp on bp.id = r.period_id
-    join apartments a on a.id = r.apartment_id
-    where r.apartment_id = ${apartmentId}
-    window w as (order by bp.year, bp.month)
-    order by bp.year desc, bp.month desc`);
+  const history = await readingHistory(apartmentId);
 
   let prev: MyReadings["prev"];
   let current: MyReadings["current"] = null;
@@ -88,11 +70,7 @@ export const GET: RequestHandler = async ({ locals }) => {
     prev = last ? { cold: last.cold, hot: last.hot } : { cold: a?.cold ?? "0", hot: a?.hot ?? "0" };
   }
 
-  // ФТ-9.4: средний расход за последние 3 месяца до текущего периода
-  const past = history.filter((h) => h.period_id !== period?.id).slice(0, 3);
-  const avg = (key: "cold_usage" | "hot_usage"): string =>
-    (past.reduce((s, h) => s + Number(h[key]), 0) / past.length).toFixed(3);
-  const avgUsage = past.length > 0 ? { cold: avg("cold_usage"), hot: avg("hot_usage") } : null;
+  const avgUsage = averageReadingUsage(history.filter((row) => row.period_id !== period?.id));
 
   // ФТ-9.2: даты следующего приёма
   const [s] = await db

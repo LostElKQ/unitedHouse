@@ -4,7 +4,7 @@
 // numeric в PostgreSQL не теряет копейки, а round() округляет
 // математически (ФТ-11.2).
 // =====================================================================
-import type { Period, ReadingRow } from "#lib/api/types.js";
+import type { MyReadings, Period, ReadingRow } from "#lib/api/types.js";
 import { error } from "@sveltejs/kit";
 import { desc, eq, ne, sql } from "drizzle-orm";
 import { audit, badRequest } from "./api-helpers.ts";
@@ -76,7 +76,7 @@ export async function lockPeriod(
 
 export function requireStatus(
   period: Pick<Period, "status">,
-  allowed: Array<Period["status"]>,
+  allowed: ReadonlyArray<Period["status"]>,
   msg: string,
 ): void {
   if (!allowed.includes(period.status)) badRequest({}, [msg]);
@@ -153,6 +153,48 @@ export async function readingsForPeriod(
     enteredByAdmin: Boolean(r.entered_by_admin),
     enteredAt: r.entered_at ? new Date(r.entered_at).toISOString() : null,
   }));
+}
+
+type HistoryRow = {
+  period_id: number;
+  year: number;
+  month: number;
+  cold: string;
+  hot: string;
+  cold_usage: string;
+  hot_usage: string;
+};
+
+export async function readingHistory(
+  apartmentId: number,
+  beforePeriodId?: number,
+): Promise<HistoryRow[]> {
+  return db.execute<HistoryRow>(sql`
+    select bp.id as period_id, bp.year, bp.month,
+           r.cold_value::text as cold, r.hot_value::text as hot,
+           (r.cold_value - coalesce(lag(r.cold_value) over w, a.initial_cold))::text as cold_usage,
+           (r.hot_value - coalesce(lag(r.hot_value) over w, a.initial_hot))::text as hot_usage
+    from meter_readings r
+    join billing_periods bp on bp.id = r.period_id
+    join apartments a on a.id = r.apartment_id
+    where r.apartment_id = ${apartmentId}
+      ${
+        beforePeriodId === undefined
+          ? sql``
+          : sql`and (bp.year, bp.month) <
+        (select year, month from billing_periods where id = ${beforePeriodId})`
+      }
+    window w as (order by bp.year, bp.month)
+    order by bp.year desc, bp.month desc
+    ${beforePeriodId === undefined ? sql`` : sql`limit 3`}`);
+}
+
+export function averageReadingUsage(history: HistoryRow[]): MyReadings["avgUsage"] {
+  const recent = history.slice(0, 3);
+  if (!recent.length) return null;
+  const average = (key: "cold_usage" | "hot_usage"): string =>
+    (recent.reduce((sum, row) => sum + Number(row[key]), 0) / recent.length).toFixed(3);
+  return { cold: average("cold_usage"), hot: average("hot_usage") };
 }
 
 /** ФТ-9.3, ФТ-10.4: текущее показание не меньше предыдущего */

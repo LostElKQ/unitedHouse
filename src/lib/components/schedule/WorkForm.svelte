@@ -77,7 +77,7 @@
   let executorMode: "staff" | "contractor" = $state(w?.contractor ? "contractor" : "staff");
   let errors: FieldErrors = $state({});
 
-  let dateLocked = $derived(!!w && (w.status !== "planned" || w.reschedules.length > 0));
+  const dateLocked = w !== null;
 
   function pickRequest(event: Event & { currentTarget: HTMLSelectElement }): void {
     const linked = requests.find((item) => String(item.id) === event.currentTarget.value);

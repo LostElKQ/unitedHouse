@@ -22,20 +22,16 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
   const data = await parseRequestBody(request, workSchema);
   await checkLinks(data);
 
-  // Дата меняется только переносом с причиной (ФТ-16.3), кроме ещё
-  // не переносившейся запланированной работы — это исправление опечатки
-  if (
-    data.workDate !== current.workDate &&
-    (current.status !== "planned" || current.reschedules.length)
-  ) {
+  if (data.workDate !== current.workDate) {
     badRequest({ workDate: ["Чтобы изменить дату, используйте «Перенести» с причиной"] });
   }
 
+  const { workDate, ...changes } = data;
   await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(works)
       .set({
-        ...data,
+        ...changes,
         locationDetail: data.locationDetail ?? null,
         entrance: data.entrance ?? null,
         timeStart: data.timeStart ?? null,
@@ -47,7 +43,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
         requestId: data.requestId ?? null,
         updatedAt: new Date(),
       })
-      .where(and(eq(works.id, id), eq(works.status, current.status)))
+      .where(and(eq(works.id, id), eq(works.status, current.status), eq(works.workDate, workDate)))
       .returning({ id: works.id });
     if (!updated) badRequest({}, ["Работа уже изменилась. Откройте её заново"], 409);
     if (data.requestId && data.requestId !== current.requestId)
