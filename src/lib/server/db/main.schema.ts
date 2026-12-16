@@ -222,6 +222,7 @@ export const charges = pgTable(
       .notNull()
       .references(() => billingPeriods.id, { onDelete: "restrict" }),
     total: numeric("total", { precision: 12, scale: 2 }).notNull(),
+    apartmentArea: numeric("apartment_area", { precision: 8, scale: 2 }).notNull(),
     dueDate: date("due_date").notNull(),
     paymentStatus: paymentStatus("payment_status").notNull().default("unpaid"),
     paidAmount: numeric("paid_amount", { precision: 12, scale: 2 }).notNull().default("0"),

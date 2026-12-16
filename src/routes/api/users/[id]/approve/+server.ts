@@ -3,7 +3,7 @@ import { audit, badRequest } from "#lib/server/api-helpers.js";
 import { db } from "#lib/server/db/index.js";
 import { checkAuthAccess } from "#lib/server/helpers.js";
 import { error } from "@sveltejs/kit";
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import z from "zod";
 import type { RequestHandler } from "./$types";
 
@@ -15,24 +15,33 @@ export const POST: RequestHandler = async ({ locals, params }) => {
 
   const id = idSchema.parse(params.id);
 
-  const [forUpdate] = await db
-    .select({ id: users.id, status: users.status, apartmentId: users.apartmentId })
-    .from(users)
-    .where(eq(users.id, id));
+  const updated = await db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ id: users.id, status: users.status, apartmentId: users.apartmentId })
+      .from(users)
+      .where(eq(users.id, id))
+      .for("update");
 
-  if (!forUpdate) error(404);
-  if (forUpdate.status === "active") badRequest({}, ["Пользователь уже активен"]);
-  if (forUpdate.status === "blocked")
-    badRequest({}, ["Пользователь заблокирован — используйте разблокировку"]);
+    if (!target) error(404);
+    if (target.status === "active") badRequest({}, ["Пользователь уже активен"]);
+    if (target.status === "blocked")
+      badRequest({}, ["Пользователь заблокирован — используйте разблокировку"]);
 
-  const [updated] = await db
-    .update(users)
-    .set({ status: "active", rejectionReason: null })
-    .where(and(eq(users.id, id), ne(users.status, "active")))
-    .returning({ id: users.id, status: users.status });
+    const [result] = await tx
+      .update(users)
+      .set({ status: "active", rejectionReason: null })
+      .where(eq(users.id, id))
+      .returning({ id: users.id, status: users.status });
 
-  await audit(Number(admin.id), "user.approve", "user", id, {
-    apartmentId: forUpdate.apartmentId,
+    await audit(
+      Number(admin.id),
+      "user.approve",
+      "user",
+      id,
+      { apartmentId: target.apartmentId },
+      tx,
+    );
+    return result;
   });
 
   return Response.json(updated);

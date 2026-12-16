@@ -15,6 +15,14 @@ export const variables = defineEnvVars({
   ORIGIN: {
     description: "Application address, for example `http://localhost:5173`.",
   },
+  SMTP_URL: {
+    description: "SMTP server with TLS, e.g. smtps://user:password@mail.example.org:465",
+    schema: z.string().default(""),
+  },
+  SMTP_FROM: {
+    description: "Sender address for password recovery",
+    schema: z.string().default(""),
+  },
   UPLOAD_DIR: {
     description: "Folder for photos of requests and work reports (default: ./uploads)",
     schema: z.string().default("uploads"),

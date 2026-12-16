@@ -6,7 +6,7 @@ import { checkAuthAccess } from "#lib/server/helpers.js";
 import { canPerform, getWork } from "#lib/server/works.js";
 import { id as idSchema } from "#lib/schemas.js";
 import { error } from "@sveltejs/kit";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ locals, params }) => {
@@ -17,10 +17,20 @@ export const POST: RequestHandler = async ({ locals, params }) => {
   if (w.status !== "planned" && w.status !== "rescheduled")
     badRequest({}, ["Начать можно только запланированную или перенесённую работу"]);
 
-  await db
-    .update(works)
-    .set({ status: "in_progress", updatedAt: new Date() })
-    .where(eq(works.id, id));
-  await audit(Number(user.id), "work.start", "work", id);
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(works)
+      .set({ status: "in_progress", updatedAt: new Date() })
+      .where(
+        and(
+          eq(works.id, id),
+          eq(works.status, w.status),
+          user.role === "executor" ? eq(works.executorId, Number(user.id)) : undefined,
+        ),
+      )
+      .returning({ id: works.id });
+    if (!updated) badRequest({}, ["Работа уже изменилась. Откройте её заново"], 409);
+    await audit(Number(user.id), "work.start", "work", id, undefined, tx);
+  });
   return Response.json({ id, status: "in_progress" });
 };

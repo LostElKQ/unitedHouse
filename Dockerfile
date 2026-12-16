@@ -1,10 +1,17 @@
-FROM node:26.13.0-alpine3.24 as base
+FROM node:26.13.0-alpine3.24 AS base
 WORKDIR /app
 
 # Stage 1: Install dependencies
 FROM base AS deps
 COPY package.json package-lock.json ./
 RUN npm ci
+
+FROM deps AS migrate
+COPY drizzle.config.ts ./
+COPY drizzle ./drizzle
+COPY scripts ./scripts
+COPY src/lib ./src/lib
+CMD ["npm", "run", "db:migrate"]
 
 # Stage 2: Build the SvelteKit application
 FROM base AS builder

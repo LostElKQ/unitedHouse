@@ -1,5 +1,12 @@
 <script lang="ts">
-  import ComingSoon from "#lib/components/ui/ComingSoon.svelte";
+  import ProfilePage from "#lib/components/profile/ProfilePage.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
 </script>
 
-<ComingSoon nextVersion title="Профиль" />
+<ProfilePage
+  profile={data.profile}
+  resident={data.user?.role === "resident"}
+  tz={data.hoa.timezone}
+/>

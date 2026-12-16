@@ -30,7 +30,7 @@
   import { toast } from "#lib/components/ui/toast.svelte.js";
   import { formatDate, formatPhoneInput } from "#lib/format.js";
   import { toOptions, userRoleLabels, userStatusLabels } from "#lib/labels.js";
-  import { executorSchema, rejectSchema } from "#lib/schemas.js";
+  import { changeEmailSchema, executorSchema, rejectSchema } from "#lib/schemas.js";
   import { validate } from "#lib/validation.js";
   import type { PageProps } from "./$types";
 
@@ -51,6 +51,43 @@
   // --- действия ---------------------------------------------------------
 
   let busyId: number | null = $state(null);
+
+  let emailTarget = $state<UserRow | null>(null);
+  let emailValue = $state("");
+  let emailOpen = $state(false);
+  let emailBusy = $state(false);
+  let emailErrors: FieldErrors = $state({});
+
+  function openEmail(user: UserRow): void {
+    emailTarget = user;
+    emailValue = user.email;
+    emailErrors = {};
+    emailOpen = true;
+  }
+
+  async function saveEmail(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!emailTarget) return;
+    const result = validate(changeEmailSchema, { email: emailValue });
+    if (!result.ok) {
+      emailErrors = result.errors;
+      return;
+    }
+    emailErrors = {};
+    emailBusy = true;
+    try {
+      await api.put(`/api/users/${emailTarget.id}/email`, result.data);
+      emailOpen = false;
+      await invalidate("app:users");
+      toast.success("Email изменён");
+    } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fieldErrors).length)
+        emailErrors = err.fieldErrors;
+      else toast.error(err instanceof ApiError ? err.userMessage : "Не удалось изменить email");
+    } finally {
+      emailBusy = false;
+    }
+  }
 
   async function run(id: number, action: () => Promise<unknown>, success: string): Promise<void> {
     busyId = id;
@@ -210,6 +247,9 @@
 
 <PageHeader description="Подтверждение регистрации и учётные записи" title="Жители">
   {#snippet actions()}
+    <Button href={resolve("/admin/residents/deletions")} variant="secondary"
+      >Запросы на удаление</Button
+    >
     <Button onclick={openExecutor} variant="secondary">
       <UserPlus class="size-5" aria-hidden="true" />
       Добавить исполнителя
@@ -419,6 +459,9 @@
 
 {#snippet rowActions(u: UserRow)}
   <div class="inline-flex flex-wrap justify-end gap-2">
+    {#if u.role !== "resident" || u.apartmentNumber}
+      <Button onclick={() => openEmail(u)} size="sm" variant="ghost">Изменить email</Button>
+    {/if}
     {#if u.status === "pending"}
       <Button loading={busyId === u.id} onclick={() => approve(u)} size="sm">Подтвердить</Button>
       <Button onclick={() => openReject(u)} size="sm" variant="secondary">Отклонить</Button>
@@ -428,7 +471,7 @@
         {u.role === "admin" ? "Снять роль администратора" : "Сделать администратором"}
       </Button>
     {/if}
-    {#if (u.status === "active" && u.role !== "admin") || u.status === "blocked"}
+    {#if (u.status === "active" && u.role !== "admin") || (u.status === "blocked" && (u.role !== "resident" || u.apartmentNumber))}
       <Button disabled={busyId === u.id} onclick={() => askBlock(u)} size="sm" variant="ghost">
         {u.status === "blocked" ? "Разблокировать" : "Заблокировать"}
       </Button>
@@ -526,3 +569,26 @@
     bind:open={confirmOpen}
   />
 {/if}
+
+<Modal busy={emailBusy} title="Изменить email" bind:open={emailOpen}>
+  <form id="change-email-form" class="grid gap-3" novalidate onsubmit={saveEmail}>
+    {#if emailTarget}<p>{emailTarget.name}</p>{/if}
+    <Field error={emailErrors["email"]} label="Новый email" required>
+      {#snippet children(attrs)}
+        <input
+          {...attrs}
+          class={inputClass}
+          autocomplete="off"
+          type="email"
+          bind:value={emailValue}
+        />
+      {/snippet}
+    </Field>
+  </form>
+  {#snippet footer()}
+    <Button disabled={emailBusy} onclick={() => (emailOpen = false)} variant="secondary"
+      >Отмена</Button
+    >
+    <Button form="change-email-form" loading={emailBusy} type="submit">Сохранить</Button>
+  {/snippet}
+</Modal>

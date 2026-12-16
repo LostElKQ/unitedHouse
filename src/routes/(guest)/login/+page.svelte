@@ -114,7 +114,11 @@
     <Button block loading={busy} type="submit">Войти</Button>
   </form>
 
-  <p class="mt-6 text-center text-muted">
+  <p class="mt-4 text-center">
+    <a class="font-medium underline" href={resolve("/(guest)/forgot-password")}>Забыли пароль?</a>
+  </p>
+
+  <p class="mt-4 text-center text-muted">
     Нет учётной записи?
     <a class="font-medium text-graphite underline" href={resolve("/(guest)/register")}>
       Регистрация

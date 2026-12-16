@@ -1,6 +1,6 @@
 // 3.14 Заявки жителя: список (ФТ-14.8) и создание (ФТ-14.1–14.7)
 import type { Attachment, RequestItem } from "#lib/api/types.js";
-import { badRequest } from "#lib/server/api-helpers.js";
+import { audit, badRequest } from "#lib/server/api-helpers.js";
 import { db } from "#lib/server/db/index.js";
 import { attachments, requestHistory, requests } from "#lib/server/db/schema.js";
 import { checkAuthAccess } from "#lib/server/helpers.js";
@@ -25,7 +25,7 @@ type Row = {
   photos: Array<{ id: number; mime_type: string }> | null;
 };
 
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
   const user = checkAuthAccess(locals, ["resident"]);
   if (!user.apartmentId) error(403);
 
@@ -33,12 +33,13 @@ export const GET: RequestHandler = async ({ locals }) => {
     select r.id, r.number, r.category, r.location, r.location_detail, r.description,
            r.marked_urgent, r.priority, r.status, r.created_at,
            (select w.work_date::text from works w
-             where w.request_id = r.id and w.status <> 'cancelled'
+             where w.request_id = r.id and w.status in ('planned', 'rescheduled', 'in_progress')
              order by w.work_date desc limit 1) as planned_date,
            (select json_agg(json_build_object('id', a.id, 'mime_type', a.mime_type) order by a.id)
               from attachments a where a.request_id = r.id) as photos
     from requests r
     where r.apartment_id = ${user.apartmentId}
+      ${url.searchParams.get("active") === "true" ? sql`and r.status in ('new', 'in_progress')` : sql``}
     order by r.created_at desc`);
 
   const body: RequestItem[] = rows.map((r) => ({
@@ -99,6 +100,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         await tx
           .insert(attachments)
           .values(photos.map((p) => ({ ...p, requestId: r.id, uploadedBy: Number(user.id) })));
+      await audit(Number(user.id), "request.create", "request", r.id, undefined, tx);
       return r;
     });
     return Response.json(created, { status: 201 });

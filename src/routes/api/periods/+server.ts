@@ -6,7 +6,7 @@ import { db } from "#lib/server/db/index.js";
 import { billingPeriods } from "#lib/server/db/schema.js";
 import { checkAuthAccess, parseRequestBody } from "#lib/server/helpers.js";
 import { periodSchema } from "#lib/schemas.js";
-import { desc } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ locals }) => {
@@ -22,22 +22,25 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   const admin = checkAuthAccess(locals, ["admin"]);
   const data = await parseRequestBody(request, periodSchema);
 
-  const last = await latestPeriod();
-  if (last && last.status !== "published") {
-    badRequest({}, [
-      "Сначала опубликуйте квитанции текущего периода: открытым может быть только один",
-    ]);
-  }
-  if (last && data.year * 12 + data.month <= last.year * 12 + last.month) {
-    badRequest({ month: ["Период должен быть позже последнего"] });
-  }
-
   try {
-    const [created] = await db
-      .insert(billingPeriods)
-      .values({ ...data, status: "readings_open" })
-      .returning(periodColumns);
-    await audit(Number(admin.id), "period.open", "billing_period", created?.id ?? null, data);
+    const created = await db.transaction(async (tx) => {
+      await tx.execute(sql`lock table billing_periods in share row exclusive mode`);
+      const last = await latestPeriod(tx);
+      if (last && last.status !== "published")
+        badRequest({}, [
+          "Сначала опубликуйте квитанции текущего периода: открытым может быть только один",
+        ]);
+      if (last && data.year * 12 + data.month <= last.year * 12 + last.month)
+        badRequest({ month: ["Период должен быть позже последнего"] });
+
+      const [period] = await tx
+        .insert(billingPeriods)
+        .values({ ...data, status: "readings_open" })
+        .returning(periodColumns);
+      if (!period) throw new Error("Не удалось создать расчётный период");
+      await audit(Number(admin.id), "period.open", "billing_period", period.id, data, tx);
+      return period;
+    });
     return Response.json(created, { status: 201 });
   } catch (e) {
     dbError(e, {

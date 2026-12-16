@@ -5,7 +5,7 @@ import { workReschedules, works } from "#lib/server/db/schema.js";
 import { checkAuthAccess, parseRequestBody } from "#lib/server/helpers.js";
 import { getWork, requireOpen } from "#lib/server/works.js";
 import { id as idSchema, rescheduleSchema } from "#lib/schemas.js";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
@@ -17,6 +17,12 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
   if (data.newDate === w.workDate) badRequest({ newDate: ["Новая дата совпадает с текущей"] });
 
   await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(works)
+      .set({ workDate: data.newDate, status: "rescheduled", updatedAt: new Date() })
+      .where(and(eq(works.id, id), eq(works.status, w.status), eq(works.workDate, w.workDate)))
+      .returning({ id: works.id });
+    if (!updated) badRequest({}, ["Работа уже изменилась. Откройте её заново"], 409);
     await tx.insert(workReschedules).values({
       workId: id,
       oldDate: w.workDate,
@@ -24,10 +30,6 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
       reason: data.reason,
       createdBy: Number(admin.id),
     });
-    await tx
-      .update(works)
-      .set({ workDate: data.newDate, status: "rescheduled", updatedAt: new Date() })
-      .where(eq(works.id, id));
     await audit(Number(admin.id), "work.reschedule", "work", id, { from: w.workDate, ...data }, tx);
   });
   return Response.json({ id, status: "rescheduled", workDate: data.newDate });

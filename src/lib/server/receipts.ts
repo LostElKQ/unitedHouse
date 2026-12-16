@@ -28,12 +28,16 @@ type ReceiptRow = {
   area: string;
 };
 
-export async function listMyReceipts(apartmentId: number): Promise<ReceiptListItem[]> {
+export async function listMyReceipts(
+  apartmentId: number,
+  limit?: number,
+): Promise<ReceiptListItem[]> {
   const rows = await db.execute<ReceiptRow>(sql`
     select c.id, p.year, p.month, c.total::text, c.due_date::text, c.payment_status, c.paid_amount::text
     from charges c join billing_periods p on p.id = c.period_id
     where c.apartment_id = ${apartmentId} and p.status = 'published'
-    order by p.year desc, p.month desc`);
+    order by p.year desc, p.month desc
+    ${limit === undefined ? sql`` : sql`limit ${limit}`}`);
   return rows.map((r) => ({
     id: r.id,
     year: r.year,
@@ -49,7 +53,7 @@ export async function getReceipt(id: number, viewer: Viewer): Promise<Receipt> {
   const [r] = await db.execute<ReceiptRow>(sql`
     select c.id, p.year, p.month, c.total::text, c.due_date::text, c.payment_status,
            c.paid_amount::text, p.status as period_status,
-           a.id as apartment_id, a.number, a.account_number, a.area::text
+           a.id as apartment_id, a.number, a.account_number, c.apartment_area::text as area
     from charges c
     join billing_periods p on p.id = c.period_id
     join apartments a on a.id = c.apartment_id

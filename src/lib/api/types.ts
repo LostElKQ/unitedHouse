@@ -146,13 +146,27 @@ export type ChargeSummaryRow = {
   total: string;
   paidAmount: string;
   paymentStatus: PaymentStatus;
+  dueDate: string;
+  paidAt: string | null;
 };
 
 export type PeriodCharges = {
   period: Period;
   rows: ChargeSummaryRow[];
   total: string;
-  byService: Array<{ service: string; amount: string }>;
+  paidTotal: string;
+  byService: Array<{ service: string; amount: string; paidAmount: string }>;
+};
+
+export type DebtReport = {
+  rows: Array<{
+    apartmentId: number;
+    apartmentNumber: string;
+    residentNames: string[];
+    amount: string;
+    unpaidMonths: number;
+  }>;
+  total: string;
 };
 
 // --- 3.12 Квитанции -------------------------------------------------------
@@ -195,6 +209,26 @@ export type Receipt = ReceiptListItem & {
 
 // --- 3.14 Заявки ----------------------------------------------------------
 
+export type HoaSettings = {
+  name: string;
+  inn: string | null;
+  kpp: string | null;
+  address: string;
+  chairmanName: string | null;
+  bankAccount: string | null;
+  bankName: string | null;
+  bik: string | null;
+  corrAccount: string | null;
+  boardPhone: string | null;
+  emergencyPhone: string | null;
+  readingsStartDay: number;
+  readingsEndDay: number;
+  reactionHoursUrgent: number;
+  reactionHoursNormal: number;
+  reactionHoursLow: number | null;
+  timezone: string;
+};
+
 export type Attachment = { id: number; url: string; mimeType: string };
 
 export type RequestItem = {
@@ -211,6 +245,36 @@ export type RequestItem = {
   photos: Attachment[];
   /** Плановая дата связанной работы (ФТ-15.6) */
   plannedDate: string | null;
+};
+
+export type RequestQueueItem = Pick<
+  RequestItem,
+  "id" | "number" | "category" | "priority" | "status" | "createdAt"
+> & {
+  apartmentNumber: string;
+  overdue: boolean;
+};
+
+export type RequestDetail = RequestItem & {
+  apartmentNumber: string;
+  entrance: number;
+  comments: Array<{ id: number; author: string; text: string; createdAt: string }>;
+  history: Array<{
+    id: number;
+    author: string | null;
+    createdAt: string;
+    oldStatus: RequestStatus | null;
+    newStatus: RequestStatus | null;
+    oldPriority: Priority | null;
+    newPriority: Priority | null;
+  }>;
+  reports: Array<{
+    id: number;
+    title: string;
+    completedOn: string;
+    text: string;
+    photos: Attachment[];
+  }>;
 };
 
 // --- 3.16 / 3.17 Работы ---------------------------------------------------
@@ -246,6 +310,7 @@ export type WorkDetail = WorkItem & {
   photos: Attachment[];
   /** Фото из связанной заявки — для администратора и исполнителя (ФТ-18.2) */
   requestPhotos: Attachment[];
+  requestDescription: string | null;
 };
 
 /** Открытая заявка для привязки к работе (ФТ-16.1) */
@@ -257,5 +322,40 @@ export type OpenRequest = {
   locationDetail: string | null;
   description: string;
   apartmentNumber: string;
+  entrance: number;
   priority: Priority;
 };
+
+export type MaintenancePlan = {
+  protocol: { date: string | null; number: string | null };
+  items: Array<{
+    id: number;
+    name: string;
+    periodicity: string;
+    annualCost: string | null;
+    note: string | null;
+    sortOrder: number;
+  }>;
+};
+
+export type Announcement = {
+  id: number;
+  title: string;
+  body: string;
+  importance: "normal" | "important";
+  pinned: boolean;
+  actualUntil: string | null;
+  createdAt: string;
+  deletedAt: string | null;
+  isNew: boolean;
+};
+
+export type Profile = {
+  name: string;
+  email: string;
+  phone: string | null;
+  apartment: { number: string; accountNumber: string; area: string } | null;
+  deletionRequestedAt: string | null;
+};
+
+export type DeletionRequest = { userId: number; name: string; email: string; requestedAt: string };

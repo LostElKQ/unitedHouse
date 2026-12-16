@@ -20,3 +20,6 @@ e2e
 build
 node_modules
 vite.config.ts.timestamp*
+
+certs/
+uploads/

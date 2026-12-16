@@ -294,8 +294,8 @@ npm run dev
   ```bash
   npm test
   ```
-- Для добавления нового теста компонента создавайте файл с расширением `.svelte.spec.ts` рядом с компонентом (пример см. в `src/lib/vitest-examples/Welcome.svelte.spec.ts`).
-- Для утилит используйте `.spec.ts` (пример см. в `src/lib/vitest-examples/greet.spec.ts`).
+- Для теста компонента создавайте файл с расширением `.svelte.spec.ts` рядом с компонентом.
+- Для утилит используйте `.spec.ts`.
 
 ---
 

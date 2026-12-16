@@ -12,8 +12,10 @@
     "certs:reset": "tsx ./scripts/setup-certs.ts --reset",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "db:create-admin": "tsx scripts/create-admin.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:seed": "tsx scripts/seed.ts",
     "db:start": "docker compose up -d db --wait && npm run db:migrate",
     "db:studio": "drizzle-kit studio",
     "dev": "vite dev",
@@ -38,6 +40,7 @@
     "@ibm/plex-sans": "^2.0.0",
     "@lucide/svelte": "^1.77.0",
     "file-type": "^22.3.0",
+    "nodemailer": "^10.6.6",
     "pdfkit": "^0.21.0",
     "zod": "^4.6.7"
   },
